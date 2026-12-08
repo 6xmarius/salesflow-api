@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, Boolean, String
+from sqlalchemy import DateTime, Boolean, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base
@@ -8,11 +8,23 @@ from app.database.base import Base
 class Customer(Base):
     __tablename__ = "customers"
 
+    __table_args__ = (
+        UniqueConstraint(
+            "company_name_normalised",
+            name="uq_customers_company_name_normalised"
+        ),
+    )
+
     id: Mapped[int] = mapped_column(primary_key = True, index = True)
 
     company_name: Mapped[str] = mapped_column(
         String(150),
         nullable = False
+    )
+
+    company_name_normalised: Mapped[str] = mapped_column(
+        Text,
+        nullable = False,
     )
 
     contact_person: Mapped[str] = mapped_column(
