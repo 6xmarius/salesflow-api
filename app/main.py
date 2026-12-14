@@ -1,11 +1,12 @@
+import sqlite3
 
 from fastapi import FastAPI, Depends, status, HTTPException
 from sqlalchemy.orm import Session
-from sqlalchemy import select, func
-from sqlalchemy.testing import exclude
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 
 from app.database.session import get_db
-from app.models.customer import Customer
+from app.models.customer import Customer, normalise_company_name
 from app.schemas.customer import CustomerCreate, CustomerResponse, CustomerUpdate
 
 app = FastAPI(
@@ -20,8 +21,7 @@ def ensure_company_name_available(
         exclude_customer_id: int | None = None
 ):
     statement = select(Customer).where(
-        func.lower(Customer.company_name)
-        == company_name.lower()
+        Customer.company_name_normalised == normalise_company_name(company_name)
     )
 
     if exclude_customer_id is not None:
@@ -37,6 +37,27 @@ def ensure_company_name_available(
             detail = "Company name already exists"
         )
 
+
+def commit_customer_changes(db: Session) -> None:
+    try:
+        db.commit()
+
+    except IntegrityError as exc:
+        db.rollback()
+
+        if (
+            getattr(exc.orig, "sqlite_errorcode", None)
+            == sqlite3.SQLITE_CONSTRAINT_UNIQUE
+            and
+            "UNIQUE constraint failed: customers.company_name_normalised"
+            in str(exc.orig)
+        ):
+            raise HTTPException(
+                status_code = status.HTTP_409_CONFLICT,
+                detail="Company name already exists"
+            ) from exc
+
+        raise
 
 @app.get("/")
 def root():
@@ -66,11 +87,12 @@ def create_customer(
     )
 
     db.add(customer)
-    db.commit()
+
+    commit_customer_changes(db)
     db.refresh(customer)
 
-
     return customer
+
 
 #Get customers if they are not archived
 @app.get(
@@ -142,7 +164,7 @@ def update_customer(
     customer.email = str(customer_data.email)
     customer.phone = customer_data.phone
 
-    db.commit()
+    commit_customer_changes(db)
     db.refresh(customer)
 
     return customer
@@ -181,7 +203,7 @@ def partially_update_customer(
     for field, value in update_data.items():
         setattr(customer, field, value)
 
-    db.commit()
+    commit_customer_changes(db)
     db.refresh(customer)
 
     return customer

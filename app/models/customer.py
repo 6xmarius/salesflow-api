@@ -1,9 +1,12 @@
 from datetime import datetime
 
 from sqlalchemy import DateTime, Boolean, String, Text, UniqueConstraint
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, validates
 
 from app.database.base import Base
+
+def normalise_company_name(company_name: str) -> str:
+    return company_name.strip().casefold()
 
 class Customer(Base):
     __tablename__ = "customers"
@@ -60,3 +63,9 @@ class Customer(Base):
         onupdate = datetime.utcnow,
         nullable = False
     )
+
+    @validates("company_name")
+    def validate_company_name(self, key: str, value: str) -> str:
+        cleaned_name = value.strip()
+        self.company_name_normalised = normalise_company_name(cleaned_name)
+        return cleaned_name
